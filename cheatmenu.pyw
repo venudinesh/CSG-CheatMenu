@@ -27,6 +27,20 @@ SPAWN_TS = 0x4BBD8E0     # f64 QPC seconds
 PLAYER_HOLDER = 0x5323C08  # qword -> holder; [holder+8] = local CPed* (what PLAYER_PED_ID reads)
 PED_INVENTORY = 0x10F0     # CPed* + this -> CPedInventory*
 INV_FLAGS = 0x78           # CPedInventory byte: bit0 infinite ammo, bit1 infinite clip (no reload)
+PED_STAMINA = 0x10E8       # CPed* + this -> stamina object*
+STAMINA_CUR = 0xF44        # float current stamina (0..max)
+STAMINA_MAX = 0xF48        # float max stamina
+PED_ABILITY = 0x13D0       # CPed* + this -> special ability* slot 0 (slot 1 at +8); absent in vehicle
+ABILITY_TARGET = 0x30      # float target charge
+ABILITY_CHARGE = 0x34      # float current charge (normalized = charge / max)
+ABILITY_MAX = 0x3C         # float max charge
+ABILITY_CHARGE_MP = 0x70   # normalized charge when mode global 0x4FCAE2C == 2
+ABILITY_MODE = 0x4FCAE2C   # i32 ability charge mode
+PED_VEHICLE = 0x15D8       # CPed* + this -> CVehicle* while in a vehicle
+VEH_BODY = 0x860           # float body health
+VEH_BODY_MAX = 0x864       # float body health max
+VEH_ENGINE = 0x928         # float engine health
+VEH_HEALTH_MAX = 0x2C0     # float vehicle base/max health (also engine max)
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 HOTKEY_FILE = os.path.join(APP_DIR, "hotkeys.json")
 ICON_FILE = os.path.join(getattr(sys, "_MEIPASS", APP_DIR), "CheatMenu.ico")
@@ -37,6 +51,8 @@ DEFAULT_HOTKEYS = {
     "never": (3, 0x4E),         # Ctrl+Shift+N
     "ammo": (0, 0x61),          # Num1
     "noreload": (0, 0x63),      # Num3
+    "stamina": (3, 0x53),       # Ctrl+Shift+S
+    "ability": (3, 0x46),       # Ctrl+Shift+F
     "repair": (0, 0x67),        # Num7
     "clean": (0, 0x69),         # Num9
     "vcat_up": (0, 0x68),       # Num8
@@ -46,7 +62,8 @@ DEFAULT_HOTKEYS = {
     "vspawn": (0, 0x65),        # Num5
 }
 HOTKEY_NAMES = {"menu": "menu", "god": "God Mode", "never": "Never Wanted", "ammo": "Infinite Ammo",
-                "noreload": "No Reload", "repair": "Repair Vehicle", "clean": "Clean Vehicle",
+                "noreload": "No Reload", "stamina": "Infinite Stamina", "ability": "Infinite Ability/Focus",
+                "repair": "Repair Vehicle", "clean": "Clean Vehicle",
                 "vcat_up": "Category up", "vcat_down": "Category down", "vmodel_prev": "Model prev",
                 "vmodel_next": "Model next", "vspawn": "Spawn Vehicle"}
 VEHICLE_KEYS = ("vcat_up", "vcat_down", "vmodel_prev", "vmodel_next", "vspawn")
@@ -489,6 +506,13 @@ class Menu:
         self.toggle_row(box, "Infinite Ammo", self.var_ammo, "ammo")
         self.toggle_row(box, "No Reload", self.var_noreload, "noreload")
 
+        # player
+        box = self.section("PLAYER")
+        self.var_stamina = tk.BooleanVar()
+        self.var_ability = tk.BooleanVar()
+        self.toggle_row(box, "Infinite Stamina", self.var_stamina, "stamina")
+        self.toggle_row(box, "Infinite Ability/Focus", self.var_ability, "ability")
+
         # vehicle
         box = self.section("VEHICLE")
         self.var_vehicle = tk.StringVar(value="adder")
@@ -743,8 +767,10 @@ class Menu:
     def run_hotkey(self, action):
         if action == "menu":
             self.toggle_menu()
-        elif action in ("god", "never", "ammo", "noreload"):
-            var = {"god": self.var_god, "never": self.var_never, "ammo": self.var_ammo, "noreload": self.var_noreload}[action]
+        elif action in ("god", "never", "ammo", "noreload", "stamina", "ability"):
+            var = {"god": self.var_god, "never": self.var_never, "ammo": self.var_ammo,
+                   "noreload": self.var_noreload, "stamina": self.var_stamina,
+                   "ability": self.var_ability}[action]
             var.set(not var.get())
             self.toggle(action, bool(var.get()))
         elif action in ("repair", "clean"):
@@ -959,6 +985,10 @@ class Menu:
                 self.game.write(NEVER, "<B", 1 if on else 0)
                 self.game.write(MASK, "<I", self.game.read(MASK, "<I") | 2)
                 self.log(f"Never wanted -> {'ON' if on else 'OFF'}")
+            elif which in ("stamina", "ability"):
+                ok = True if not on else self.apply_player_cheats()
+                label = "Infinite stamina" if which == "stamina" else "Infinite ability/focus"
+                self.log(f"{label} -> {'ON' if on else 'OFF'}" if ok else f"{label}: player not found")
             else:
                 bit = 1 if which == "ammo" else 2
                 self.weapon_touched |= bit
@@ -985,6 +1015,56 @@ class Menu:
             return True
         except OSError:
             return False
+
+    def apply_player_cheats(self):
+        want_stamina = bool(self.var_stamina.get())
+        want_ability = bool(self.var_ability.get())
+        if not (want_stamina or want_ability):
+            return True
+        try:
+            holder = self.game.read(PLAYER_HOLDER, "<Q")
+            ped = self.game.read_abs(holder + 8, "<Q") if holder else 0
+            if not ped:
+                return False
+            if want_stamina:
+                st = self.game.read_abs(ped + PED_STAMINA, "<Q")
+                if st:
+                    mx = self.game.read_abs(st + STAMINA_MAX, "<f")
+                    if 0 < mx < 100000:
+                        self.game.write_abs(st + STAMINA_CUR, "<f", mx)
+            if want_ability:
+                mode = self.game.read(ABILITY_MODE, "<i")
+                for slot in (0, 8):
+                    ab = self.game.read_abs(ped + PED_ABILITY + slot, "<Q")
+                    if not ab:
+                        continue
+                    mx = self.game.read_abs(ab + ABILITY_MAX, "<f")
+                    if 0 < mx < 100000:
+                        self.game.write_abs(ab + ABILITY_TARGET, "<f", mx)
+                        self.game.write_abs(ab + ABILITY_CHARGE, "<f", mx)
+                    if mode == 2:
+                        self.game.write_abs(ab + ABILITY_CHARGE_MP, "<f", 1.0)
+            return True
+        except OSError:
+            return False
+
+    def full_vehicle_health(self):
+        try:
+            holder = self.game.read(PLAYER_HOLDER, "<Q")
+            ped = self.game.read_abs(holder + 8, "<Q") if holder else 0
+            veh = self.game.read_abs(ped + PED_VEHICLE, "<Q") if ped else 0
+            if not veh:
+                return
+            base = self.game.read_abs(veh + VEH_HEALTH_MAX, "<f")
+            if not (0 < base < 100000):
+                base = 2000.0
+            body_max = self.game.read_abs(veh + VEH_BODY_MAX, "<f")
+            if not (0 < body_max < 100000):
+                body_max = base
+            self.game.write_abs(veh + VEH_BODY, "<f", body_max)
+            self.game.write_abs(veh + VEH_ENGINE, "<f", base)
+        except OSError:
+            pass
 
     def spawn(self):
         if not self.require():
@@ -1059,6 +1139,8 @@ class Menu:
                     self.sync()
                 if self.weapon_touched:
                     self.apply_weapon_flags()
+                if self.var_stamina.get() or self.var_ability.get():
+                    self.apply_player_cheats()
                 self.watch_action(now)
                 self.watch_focus(now)
                 self.poll_hotkeys()
@@ -1099,6 +1181,8 @@ class Menu:
                 self.act_watch = None
             return
         status = {2: "done", 3: "failed", 4: "timeout"}.get(pending, f"status {pending}")
+        if label == "repair" and pending == 2:
+            self.full_vehicle_health()
         self.log(f"{label} -> {status}")
         self.act_watch = None
 

@@ -20,13 +20,16 @@ It is a borderless panel over the top-left of the game: click rows to use them, 
   COMBAT
     Infinite Ammo       reserve ammo never runs out (Online)     hotkey Num1
     No Reload           clip never runs dry, keeps firing        hotkey Num3
+  PLAYER
+    Infinite Stamina    sprint stamina stays full               hotkey Ctrl+Shift+S
+    Infinite Ability/Focus  special ability meter stays full    hotkey Ctrl+Shift+F
   VEHICLE
     Spawn Vehicle       type a model name or 0x hash, then SPAWN
     Category            pick Super, Sports, Muscle, SUVs, Off-road, Motorcycles,
                         Sedans, Coupes, Compacts, Vans, Commercial, Emergency,
                         Military, Aircraft, Helicopters or Boats
     model               pick a model from that category
-    Repair Vehicle      repairs the car you are in                    hotkey Num7
+    Repair Vehicle      repairs the car you are in and fills body + engine health  hotkey Num7
     Clean Vehicle       sets dirt level to 0 on the car you are in   hotkey Num9
     Keys (numpad)       8 / 2 change category only (the model stays as shown until 4 / 6 or the
                         dropdown picks one), 4 / 6 change model, 5 spawns the shown model
@@ -36,8 +39,9 @@ It is a borderless panel over the top-left of the game: click rows to use them, 
     Natural Weather     clears weather override
   HOTKEYS
     Menu show / hide    Home (built-in default; the key shown next to "menu key" in the header)
-    Defaults: Ctrl+Shift+letter for protection, Home for the menu; combat and vehicle
-    controls use the numpad cluster (1/3 ammo/noreload, 7/9 repair/clean, 8/2 category, 4/6 model, 5 spawn).
+    Defaults: Ctrl+Shift+letter for protection and player (G/N/S/F), Home for the
+    menu; combat and vehicle controls use the numpad cluster (1/3 ammo/noreload,
+    7/9 repair/clean, 8/2 category, 4/6 model, 5 spawn).
     Hotkeys only fire while the game window is focused. When the panel is hidden (menu key),
     active cheats keep running and every hotkey still works except Spawn Vehicle (Num5),
     which is muted while hidden by default. The "Spawn When Hidden" row in the VEHICLE
@@ -63,4 +67,12 @@ Notes:
   - Infinite Ammo / No Reload flip the two ammo bits in the player ped's CPedInventory flags,
     the same bits the engine's SET_PED_INFINITE_AMMO / SET_PED_INFINITE_AMMO_CLIP set. The
     menu re-asserts them while ON, so a respawn or ped swap does not clear them.
+  - Infinite Stamina keeps the ped's stamina object (CPed+0x10E8) current stamina (+0xF44)
+    pinned to its max (+0xF48). Infinite Ability/Focus keeps each special ability object's
+    charge on CPed+0x13D0/+0x13D8 at max (normalised when mode 2 uses +0x70). Ability
+    objects only exist when the character has a special ability (Story mode); an Online
+    freemode character has none, so the row is a safe no-op there.
+  - Repair Vehicle runs the game's repair action, then fills body health (CVehicle+0x860) to
+    its body max (+0x864) and engine health (+0x928) to the vehicle max (+0x2C0), because the
+    game repair only brings body health to 1000 of 2000.
   - Addresses are for CarStealingGame.exe v2.0; a game update can move them.

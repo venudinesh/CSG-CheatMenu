@@ -92,3 +92,19 @@ Sources: CarStealingGame.exe v2.0 strings + disassembly, launcher JS, old live s
   (hash 0xCDD4522E) did not block the save.
 - Story mode still uses the game's pending-money global 0x49B2088 (only consumed for
   Michael/Franklin/Trevor).
+
+6. Stamina, special ability and vehicle health (heap writes)
+-----------------------------------------------------------
+- Local CPed = [0x5323C08] -> +8.
+- Stamina: CPed+0x10E8 -> stamina object; float current at +0xF44, float max at +0xF48.
+  RESET_PLAYER_STAMINA copies max to current; RESTORE_PLAYER_STAMINA adds pct*max clamped;
+  GET_PLAYER_SPRINT_STAMINA_REMAINING returns max-current. Infinite Stamina writes current=max.
+- Special ability: CPed+0x13D0 (slot 0) and +0x13D8 (slot 1) -> CSpecialAbility*; null while
+  in a vehicle (rebuilt by 0x142AF80 when on foot). Floats +0x30 target charge, +0x34 current
+  charge, +0x3C max charge; normalized getter 0x106FCD0 = +0x34/+0x3C (or +0x70 when global
+  i32 0x4FCAE2C == 2). FILL_METER core 0x106FA50 sets +0x30=max. Infinite Ability/Focus pins
+  +0x30 and +0x34 to +0x3C each tick (and +0x70=1.0 in mode 2).
+- Vehicle: CPed+0x15D8 -> CVehicle*. Body health float +0x860, body max +0x864, engine health
+  float +0x928, base/max health +0x2C0. Game repair action (SET_VEHICLE_ENGINE_HEALTH(1000) +
+  SET_VEHICLE_FIXED) leaves body health at 1000/2000; after the action completes the menu
+  writes body=+0x864 and engine=+0x2C0. Live-tested: 1000/2000 -> 2000/2000 held for 2 s.

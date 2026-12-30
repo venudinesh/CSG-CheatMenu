@@ -429,7 +429,7 @@ class Menu:
         self.capture = None
         self.capture_label = None
         self.hk_prev = {}
-        self.block_spawn_hidden = self.load_option("block_spawn_hidden", True)
+        self.spawn_when_hidden = self.load_option("spawn_when_hidden", False)
         self.hotkeys = self.load_hotkeys()
         self.hk_labels = {}
         self.build()
@@ -514,22 +514,22 @@ class Menu:
         for action in VEHICLE_KEYS:
             self.hotkey_cell(keyrow, action, width=5).pack(side="left", padx=(0, 2))
         row = self.row(box)
-        lbl = self.row_label(row, "Block Spawn When Hidden")
-        opt_state = tk.Label(row, text="ON" if self.block_spawn_hidden else "OFF", bg=ROW,
-                             fg=GREEN if self.block_spawn_hidden else DIM, font=("Segoe UI", 8, "bold"), anchor="e")
+        lbl = self.row_label(row, "Spawn When Hidden")
+        opt_state = tk.Label(row, text="ON" if self.spawn_when_hidden else "OFF", bg=ROW,
+                             fg=GREEN if self.spawn_when_hidden else DIM, font=("Segoe UI", 8, "bold"), anchor="e")
         opt_state.pack(side="right", padx=6)
         opt_widgets = (row, lbl, opt_state)
 
-        def click_block_spawn(_e=None):
-            self.block_spawn_hidden = not self.block_spawn_hidden
-            opt_state.configure(text="ON" if self.block_spawn_hidden else "OFF",
-                                fg=GREEN if self.block_spawn_hidden else DIM)
+        def click_spawn_hidden(_e=None):
+            self.spawn_when_hidden = not self.spawn_when_hidden
+            opt_state.configure(text="ON" if self.spawn_when_hidden else "OFF",
+                                fg=GREEN if self.spawn_when_hidden else DIM)
             self.save_hotkeys()
-            self.log(f"Block spawn when hidden -> {'ON' if self.block_spawn_hidden else 'OFF'}")
+            self.log(f"Spawn when hidden -> {'ON' if self.spawn_when_hidden else 'OFF'}")
             self.refocus_game()
 
         for w in opt_widgets:
-            w.bind("<Button-1>", click_block_spawn)
+            w.bind("<Button-1>", click_spawn_hidden)
             w.bind("<Enter>", lambda e, ws=opt_widgets: self.hover(ws, True))
             w.bind("<Leave>", lambda e, ws=opt_widgets: self.hover(ws, False))
 
@@ -662,7 +662,7 @@ class Menu:
 
     def save_hotkeys(self):
         data = {k: (hk_text(v) if v else "") for k, v in self.hotkeys.items()}
-        data["block_spawn_hidden"] = bool(self.block_spawn_hidden)
+        data["spawn_when_hidden"] = bool(self.spawn_when_hidden)
         try:
             with open(HOTKEY_FILE, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
@@ -735,8 +735,8 @@ class Menu:
         if self.capture or self.is_typing() or user32.GetForegroundWindow() != self.game_hwnd:
             return
         for action in pressed:
-            # Hidden panel: only the vehicle spawner hotkey is optionally muted.
-            if action == "vspawn" and self.user_hidden and self.block_spawn_hidden:
+            # Hidden panel: the vehicle spawner hotkey is muted unless "Spawn When Hidden" is ON.
+            if action == "vspawn" and self.user_hidden and not self.spawn_when_hidden:
                 continue
             self.run_hotkey(action)
 

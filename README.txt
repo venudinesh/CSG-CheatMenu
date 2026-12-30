@@ -40,8 +40,9 @@ It is a borderless panel over the top-left of the game: click rows to use them, 
     controls use the numpad cluster (1/3 ammo/noreload, 7/9 repair/clean, 8/2 category, 4/6 model, 5 spawn).
     Hotkeys only fire while the game window is focused. When the panel is hidden (menu key),
     active cheats keep running and every hotkey still works except Spawn Vehicle (Num5),
-    which is muted while hidden by default. The "Block Spawn When Hidden" row in the VEHICLE
-    section toggles that mute ON/OFF; the menu key always shows/hides the panel.
+    which is muted while hidden by default. The "Spawn When Hidden" row in the VEHICLE
+    section switches that ON/OFF (default OFF = no spawning while hidden); the menu key
+    always shows/hides the panel.
 
     Rebind: click any key cell (in a row or the header), then press the new key or combo.
       Esc cancels capture. Backspace clears a row hotkey (the menu key cannot be cleared).

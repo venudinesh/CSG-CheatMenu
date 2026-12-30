@@ -12,19 +12,21 @@ import tkinter as tk
 
 PROC_NAME = "CarStealingGame.exe"
 
-# RVAs from CarStealingGame.exe v2.0 (image base 0x140000000)
-GOD = 0x4BBD8B0          # u8  god switch
-NEVER = 0x4BBD8B1        # u8  never-wanted switch
-MASK = 0x4BBD8B4         # u32 override bits: 1 = god, 2 = never
-ACT_PENDING = 0x4BBD898  # i32 action queue state (1 = queued, 2 = done, 3 = failed, 4 = timeout)
-ACT_ACTION = 0x4BBD89C   # i32 0 repair, 1 clean, 3 weather, 4 natural
-ACT_VALUE = 0x4BBD8A0    # i32 hour (0-23) or weather index (0-6)
-ACT_TS = 0x4BBD8A8       # f64 QPC seconds
-SPAWN_STATE = 0x4BBD8D0  # i32 1 = queued
-SPAWN_MODEL = 0x4BBD8D4  # u32 model hash (joaat)
-SPAWN_FLAG = 0x4BBD8D8   # u8  spawn flag (1)
-SPAWN_TS = 0x4BBD8E0     # f64 QPC seconds
-PLAYER_HOLDER = 0x5323C08  # qword -> holder; [holder+8] = local CPed* (what PLAYER_PED_ID reads)
+# RVAs from CarStealingGame.exe update 2026-12-30 (image base 0x140000000)
+GOD = 0x4C469C9          # u8  god switch
+NEVER = 0x4C469C8        # u8  never-wanted switch
+MASK = 0x4BDF974         # u32 override bits: 1 = god, 2 = never
+GOD_FLAG = 0x4BDF970     # u8  pending god value the cheat tick applies
+NEVER_FLAG = 0x4BDF971   # u8  pending never-wanted value the cheat tick applies
+ACT_PENDING = 0x4BDF958  # i32 action queue state (1 = queued, 2 = done, 3 = failed, 4 = timeout)
+ACT_ACTION = 0x4BDF95C   # i32 0 repair, 1 clean, 3 weather, 4 natural
+ACT_VALUE = 0x4BDF960    # i32 hour (0-23) or weather index (0-6)
+ACT_TS = 0x4BDF968       # f64 QPC seconds
+SPAWN_STATE = 0x4BDF990  # i32 1 = queued
+SPAWN_MODEL = 0x4BDF994  # u32 model hash (joaat)
+SPAWN_FLAG = 0x4BDF998   # u8  spawn flag (1)
+SPAWN_TS = 0x4BDF9A0     # f64 QPC seconds
+PLAYER_HOLDER = 0x53ECB08  # qword -> holder; [holder+8] = local CPed* (what PLAYER_PED_ID reads)
 PED_INVENTORY = 0x10F0     # CPed* + this -> CPedInventory*
 INV_FLAGS = 0x78           # CPedInventory byte: bit0 infinite ammo, bit1 infinite clip (no reload)
 PED_STAMINA = 0x10E8       # CPed* + this -> stamina object*
@@ -35,7 +37,7 @@ ABILITY_TARGET = 0x30      # float target charge
 ABILITY_CHARGE = 0x34      # float current charge (normalized = charge / max)
 ABILITY_MAX = 0x3C         # float max charge
 ABILITY_CHARGE_MP = 0x70   # normalized charge when mode global 0x4FCAE2C == 2
-ABILITY_MODE = 0x4FCAE2C   # i32 ability charge mode
+ABILITY_MODE = 0x5093D3C   # i32 ability charge mode
 PED_VEHICLE = 0x15D8       # CPed* + this -> CVehicle* while in a vehicle
 VEH_BODY = 0x860           # float body health
 VEH_BODY_MAX = 0x864       # float body health max
@@ -978,11 +980,11 @@ class Menu:
     def toggle(self, which, on):
         try:
             if which == "god":
-                self.game.write(GOD, "<B", 1 if on else 0)
+                self.game.write(GOD_FLAG, "<B", 1 if on else 0)
                 self.game.write(MASK, "<I", self.game.read(MASK, "<I") | 1)
                 self.log(f"God mode -> {'ON' if on else 'OFF'}")
             elif which == "never":
-                self.game.write(NEVER, "<B", 1 if on else 0)
+                self.game.write(NEVER_FLAG, "<B", 1 if on else 0)
                 self.game.write(MASK, "<I", self.game.read(MASK, "<I") | 2)
                 self.log(f"Never wanted -> {'ON' if on else 'OFF'}")
             elif which in ("stamina", "ability"):

@@ -62,9 +62,10 @@ Sources: CarStealingGame.exe v2.0 strings + disassembly, launcher JS, old live s
 
 4. What this means for the external menu
 ----------------------------------------
-- Our writes land only in .data globals (0x4bbd8b0..0x4bbd8e0, 0x49b2088) and heap stat
-  objects (Online wallet) — not baseline-hashed; no code patch, no DLL, no thread in the game,
-  no window inside the game process.
+- Our writes land only in .data globals (cheat block 0x4bdf950..0x4bdf9a8, god/never 0x4c469c8/c9,
+  0x4c469d0, ability mode 0x5093d3c, holder 0x53ecb08) and heap stat objects (Online wallet) —
+  not baseline-hashed; no code patch, no DLL, no thread in the game, no window inside the game
+  process.
 - So block-hash, thread, module-load and debugger checks have nothing to see. The writer handle
   check is off here, and even if on it only sees handles, not earlier writes.
 - Mods are refused at start, PG_ENGINE_ARGS is ignored, and screenshots the server asks for are
@@ -108,3 +109,20 @@ Sources: CarStealingGame.exe v2.0 strings + disassembly, launcher JS, old live s
   float +0x928, base/max health +0x2C0. Game repair action (SET_VEHICLE_ENGINE_HEALTH(1000) +
   SET_VEHICLE_FIXED) leaves body health at 1000/2000; after the action completes the menu
   writes body=+0x864 and engine=+0x2C0. Live-tested: 1000/2000 -> 2000/2000 held for 2 s.
+
+7. 2026-12-30 game update (new exe, 86,433,792 bytes) — re-derived addresses
+------------------------------------------------------------------------------
+- Cheat block moved from 0x4bbd8xx to 0x4bdf950: lock +0x00, action state +0x08 (ACT_PENDING
+  0x4bdf958), action id +0x0c (0x4bdf95c), value +0x10 (0x4bdf960), ts +0x18 (0x4bdf968),
+  cheat mirrors +0x20/+0x21 (0x4bdf970 god / 0x4bdf971 never), override mask +0x24 (0x4bdf974,
+  bit0 god, bit1 never); spawn lock 0x4bdf978, state 0x4bdf990, model 0x4bdf994, flag 0x4bdf998,
+  ts 0x4bdf9a0.
+- Cheat tick (0xE5ED) consumes the mask: bit0 -> apply(0, [0x4bdf970]) sets SET_PLAYER_INVINCIBLE
+  and writes god switch 0x4c469c9; bit1 -> apply(1, [0x4bdf971]) saves max wanted to 0x4c469d0,
+  SET_MAX_WANTED_LEVEL(0)+CLEAR_PLAYER_WANTED_LEVEL and writes never switch 0x4c469c8 (restores
+  the saved max wanted when switched off). The overlay writes the mirror then ORs the mask bit.
+- PLAYER_HOLDER 0x53ecb08 (PLAYER_PED_ID native handler 0x1831dc0 reads [holder+8]);
+  ABILITY_MODE 0x5093d3c (normalized getter 0x1072ee0: mode==2 -> +0x70 else +0x34/+0x3c).
+- CPed/CPedInventory/stamina/ability/vehicle heap offsets unchanged; live-probed stamina 100/100
+  at +0xf44/+0xf48, inventory flags at +0x78, action queue 1->2. Live-toggled god 0->1->0,
+  never 0->1->0 (saved max wanted 5).

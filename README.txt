@@ -1,0 +1,64 @@
+Car Stealing Game - Trainer Overlay
+===================================
+
+Start: double-click CheatMenu.exe (asks for admin once; standalone, no Python needed).
+It keeps hotkeys.json in the same folder. CheatMenu.bat still works if Python is installed.
+Start the game first or after; the overlay attaches to CarStealingGame.exe on its own and
+snaps to the top-left corner of the game window. Drag it by the header; the × closes it.
+
+It is a borderless panel over the top-left of the game: click rows to use them, drag by the header.
+  - It hides itself when you Alt+Tab away and comes back when the game is focused.
+  - Clicking rows/buttons hands keyboard focus straight back to the game, so the game stays
+    playable and Alt+Tab keeps working. Only the vehicle model box holds focus while you type.
+  - The – button in the header collapses the panel to just the header; + expands it.
+  - It dims to 58% when the mouse is away and goes solid on hover.
+  - × closes it.
+
+  PROTECTION
+    God Mode            click row to toggle, shows ON/OFF        hotkey Ctrl+Shift+G
+    Never Wanted        click row to toggle, shows ON/OFF        hotkey Ctrl+Shift+N
+  COMBAT
+    Infinite Ammo       reserve ammo never runs out (Online)     hotkey Num1
+    No Reload           clip never runs dry, keeps firing        hotkey Num3
+  VEHICLE
+    Spawn Vehicle       type a model name or 0x hash, then SPAWN
+    Category            pick Super, Sports, Muscle, SUVs, Off-road, Motorcycles,
+                        Sedans, Coupes, Compacts, Vans, Commercial, Emergency,
+                        Military, Aircraft, Helicopters or Boats
+    model               pick a model from that category
+    Repair Vehicle      repairs the car you are in                    hotkey Num7
+    Clean Vehicle       sets dirt level to 0 on the car you are in   hotkey Num9
+    Keys (numpad)       8 / 2 change category only (the model stays as shown until 4 / 6 or the
+                        dropdown picks one), 4 / 6 change model, 5 spawns the shown model
+                        (click the key cells on the Keys or row cells to rebind; also works with NumLock off)
+  WORLD
+    Weather             pick preset, SET
+    Natural Weather     clears weather override
+  HOTKEYS
+    Menu show / hide    Home (built-in default; the key shown next to "menu key" in the header)
+    Defaults: Ctrl+Shift+letter for protection, Home for the menu; combat and vehicle
+    controls use the numpad cluster (1/3 ammo/noreload, 7/9 repair/clean, 8/2 category, 4/6 model, 5 spawn).
+    Hotkeys only fire while the game window is focused and the panel is visible.
+    When the panel is hidden (menu key), active cheats keep running, but the other hotkeys
+    are paused so gameplay keys do not toggle or spawn anything; the menu key still shows it.
+
+    Rebind: click any key cell (in a row or the header), then press the new key or combo.
+      Esc cancels capture. Backspace clears a row hotkey (the menu key cannot be cleared).
+      A combo already used by another action is rejected. Changes save immediately to
+      hotkeys.json next to cheatmenu.pyw; you can also edit that file by hand
+      (e.g. "Ctrl+Shift+G", "F8", "Insert"; "" clears a row hotkey).
+
+How it works:
+  Every built-in cheat is a state variable in the game's .data section. In GTA Online
+  the game's own command handlers refuse to write those variables; this overlay writes
+  them directly from outside the process with WriteProcessMemory. Nothing is injected
+  and no code or constant data is changed, so the anticheat's code hash baseline is
+  untouched (see RESEARCH_ONLINE.md for the anticheat details).
+
+Notes:
+  - Vehicle Model takes a GTA V model name (adder, zentorno, police2 ...) or a 0x hash.
+  - Category filters the model list; typing or pasting a model name/hash still works directly.
+  - Infinite Ammo / No Reload flip the two ammo bits in the player ped's CPedInventory flags,
+    the same bits the engine's SET_PED_INFINITE_AMMO / SET_PED_INFINITE_AMMO_CLIP set. The
+    menu re-asserts them while ON, so a respawn or ped swap does not clear them.
+  - Addresses are for CarStealingGame.exe v2.0; a game update can move them.

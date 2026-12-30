@@ -1,0 +1,18 @@
+# Built executables are published as GitHub release assets, not committed
+CheatMenu.exe
+*.exe
+
+# Build output
+build/
+dist/
+*.spec
+
+# Personal hotkey rebinds (local to each machine; defaults are built into the exe)
+hotkeys.json
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Local logs / captures
+*.log

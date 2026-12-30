@@ -1,0 +1,94 @@
+GTA Online in Car Stealing Game v2.0 — research notes
+========================================================
+Sources: CarStealingGame.exe v2.0 strings + disassembly, launcher JS, old live session log
+(CarStealingGame-20261229-135332.log, 41 min in Online).
+
+1. Architecture
+---------------
+- Launcher (WebView2) + engine (CarStealingGame.exe). Online is launcher mode 4; the launcher
+  starts the engine with the online switches and the engine talks to the Online services.
+- Services: online.nigga.fish (HTTPS) + relay 13.143.254.43:61457; account.nigga.fish for
+  sign-in and the server list. Official server: Car Stealing Online. Other listed servers
+  (community / LAN, FiveM-API / RAGE:MP-API flavors) can host GTA Online in their play scope.
+- Session flow seen in the log: signed in (account ticket valid 20 days) -> Online on (gamer) ->
+  gates passed (Social Club stand-in, network access, network features, freemode lobby) ->
+  tunables from server -> character stats synced ("safe to go online") -> freemode session
+  via matchmaking -> periodic cloud saves -> leaving does save-before-leave.
+- Not-synced stats block entry: "not safe to go online yet: Cloud Load Pending/Failed, Load
+  in progress, Profile Stats not Synchronized, Not all stats are synched, Synchronized Failed".
+- Host migration ("host change") and relay logic are in the engine; shop purchases and money
+  records go through the server ("Online: shop purchases go through the server",
+  "Online: money records not taken by the server (HTTP %lu)").
+
+2. What Online blocks locally
+-----------------------------
+- Built-in cheat handlers check PG_ONLINE and refuse with
+  "Cheats: %s refused in GTA Online.":
+    * 0x60d0 action queue   -> "a cheat"
+    * 0x6250 switch         -> "a cheat switch" (god / never wanted)
+    * 0x63E0 vehicle spawn  -> "spawning a vehicle"
+    * 0x6530 money          -> "setting money"
+  The refusal is only in those command handlers; the state globals and the tick consumers
+  (god/never at 0xE5ED, spawn at 0xD466, actions at 0xDE05) are the same code in both modes.
+- Launcher hides its Cheats panel in Online (EngineHostNative pg_cheats_blocked).
+- Mods: "Mods: off in GTA Online"; "Online: refused, player mods are loaded in this run.
+  GTA Online needs a start without mods."
+- PG_ENGINE_ARGS is ignored in GTA Online (no lab grant).
+
+3. Anticheat (in-process, active only in Online)
+------------------------------------------------
+- On start: "Anticheat: on (reports to the Online server; module loads watched)."
+  Baseline over code + constant data: 75 MB in 81 blocks (.text .rdata .pdata .reloc),
+  252125 relocations, image d0bbd5919f4b47124c4c44205044422e-1; 78 ms.
+- Checks / finding names found in the code:
+    * block changed        — code/constant block hash differs from baseline (.data/.tls NOT in baseline)
+    * thread-outside-modules — thread whose start address is outside known modules
+    * "not reached"        — internal check sentinel
+    * debugger             — IsDebuggerPresent / CheckRemoteDebuggerPresent / PEB BeingDebugged
+    * module loads         — signed modules and overlay modules are logged as allowed
+    * external writers     — handle check; allowed writers logged ("%s can write this process's
+      memory (allowed)"). On this machine: "the system handle list hides kernel addresses here;
+      handle check off." (check disabled by Windows handle-pointer hiding)
+- Server game check: "Anticheat: game check renewal: HTTP 200 {"ok":true}" every ~5 min
+  (8 in the 41-min session), answer to a server challenge ("challenge", "AnticheatAnswer").
+  Failures: "Anticheat: no game check challenge (HTTP %lu)". Launcher has its own game check.
+- Evidence: findings are sent to the Online server: "Anticheat: reported %zu finding(s) to the
+  Online server: %s." JSON evidence fields: target, events, reasons, reason, detail, game,
+  platform/build, dropped, shot; endpoint /cso/ac/evidence.
+- Screenshots: server may ask ("Anticheat: the Online server asked for a screenshot (request %s)")
+  or not ("Anticheat: no screenshot: %s").
+- CPU log line every 60 s ("Anticheat: %.0f ms of CPU in %.0f s").
+- Live log: 41 min Online, 8 renewals HTTP 200, 16 CPU lines, zero "reported ... finding(s)".
+
+4. What this means for the external menu
+----------------------------------------
+- Our writes land only in .data globals (0x4bbd8b0..0x4bbd8e0, 0x49b2088) and heap stat
+  objects (Online wallet) — not baseline-hashed; no code patch, no DLL, no thread in the game,
+  no window inside the game process.
+- So block-hash, thread, module-load and debugger checks have nothing to see. The writer handle
+  check is off here, and even if on it only sees handles, not earlier writes.
+- Mods are refused at start, PG_ENGINE_ARGS is ignored, and screenshots the server asks for are
+  taken by the game (our window is a separate process, not part of the game frame).
+- The state vars we write are consumed by the same tick code in Online; that is why the menu
+  works where the game's own commands say no.
+- Hotkeys are polled with GetAsyncKeyState inside the overlay process and only act while the
+  game window is foreground — no keyboard hooks, no RegisterHotKey, nothing inside the game.
+
+5. Online money (wallet stat write)
+-----------------------------------
+- Character stats live in a registry at RVA 0x5842EC8: header +0x08 = entries array ptr,
+  +0x10 = u16 count (40263). Each entry is 16 bytes: {u32 joaat hash, pad, u64 stat object}.
+- Wallet stat hashes (from the cash table at 0x5844DD0): MP0_WALLET_BALANCE 0x6ABBF55C,
+  MP1_WALLET_BALANCE 0x98AA386C, BANK_BALANCE 0x901909F3.
+- Each stat object is an obfuscated i64: +0x10..+0x1C value bits, +0x20 seed/check,
+  +0x24 u32 mask. Decode: v = (d[0x10]&M | d[0x18]&~M) | ((d[0x14]&M | d[0x1C]&~M) << 32).
+  The game re-keys seed/mask on every getter read (setter 0x220C6E0, getter 0x220C870).
+- Write: read object, encode the new value with the current mask, write the 16 value bytes at
+  +0x10..+0x1F, re-read and confirm it decodes to the new value; retry if the game re-keyed
+  mid-write. Do not touch +0x20/+0x24 or the global RNG seed.
+- Tested live: MP0 wallet 95379 -> 595379. Periodic cloud save ran at 19:23:28 and 19:26:32
+  with the modified value, value held in memory, no "money records not taken" line, no
+  anticheat findings, renewals HTTP 200. Restored to 95379 afterwards. The stale total stat
+  (hash 0xCDD4522E) did not block the save.
+- Story mode still uses the game's pending-money global 0x49B2088 (only consumed for
+  Michael/Franklin/Trevor).

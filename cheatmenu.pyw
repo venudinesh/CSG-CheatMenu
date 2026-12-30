@@ -429,6 +429,7 @@ class Menu:
         self.capture = None
         self.capture_label = None
         self.hk_prev = {}
+        self.block_spawn_hidden = self.load_option("block_spawn_hidden", True)
         self.hotkeys = self.load_hotkeys()
         self.hk_labels = {}
         self.build()
@@ -512,6 +513,25 @@ class Menu:
         tk.Label(keyrow, text="Keys", bg=ROW, fg=DIM, font=("Segoe UI", 7), anchor="w").pack(side="left", padx=6, pady=1)
         for action in VEHICLE_KEYS:
             self.hotkey_cell(keyrow, action, width=5).pack(side="left", padx=(0, 2))
+        row = self.row(box)
+        lbl = self.row_label(row, "Block Spawn When Hidden")
+        opt_state = tk.Label(row, text="ON" if self.block_spawn_hidden else "OFF", bg=ROW,
+                             fg=GREEN if self.block_spawn_hidden else DIM, font=("Segoe UI", 8, "bold"), anchor="e")
+        opt_state.pack(side="right", padx=6)
+        opt_widgets = (row, lbl, opt_state)
+
+        def click_block_spawn(_e=None):
+            self.block_spawn_hidden = not self.block_spawn_hidden
+            opt_state.configure(text="ON" if self.block_spawn_hidden else "OFF",
+                                fg=GREEN if self.block_spawn_hidden else DIM)
+            self.save_hotkeys()
+            self.log(f"Block spawn when hidden -> {'ON' if self.block_spawn_hidden else 'OFF'}")
+            self.refocus_game()
+
+        for w in opt_widgets:
+            w.bind("<Button-1>", click_block_spawn)
+            w.bind("<Enter>", lambda e, ws=opt_widgets: self.hover(ws, True))
+            w.bind("<Leave>", lambda e, ws=opt_widgets: self.hover(ws, False))
 
         # world
         box = self.section("WORLD")
@@ -630,10 +650,22 @@ class Menu:
             pass
         return hk
 
+    def load_option(self, key, default):
+        try:
+            with open(HOTKEY_FILE, encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and isinstance(raw.get(key), bool):
+                return raw[key]
+        except (OSError, ValueError):
+            pass
+        return default
+
     def save_hotkeys(self):
+        data = {k: (hk_text(v) if v else "") for k, v in self.hotkeys.items()}
+        data["block_spawn_hidden"] = bool(self.block_spawn_hidden)
         try:
             with open(HOTKEY_FILE, "w", encoding="utf-8") as f:
-                json.dump({k: (hk_text(v) if v else "") for k, v in self.hotkeys.items()}, f, indent=2)
+                json.dump(data, f, indent=2)
         except OSError as e:
             self.log(f"hotkeys save failed: {e}")
 
@@ -703,8 +735,8 @@ class Menu:
         if self.capture or self.is_typing() or user32.GetForegroundWindow() != self.game_hwnd:
             return
         for action in pressed:
-            # While the panel is hidden only the menu key works, so gameplay keys stay quiet.
-            if self.user_hidden and action != "menu":
+            # Hidden panel: only the vehicle spawner hotkey is optionally muted.
+            if action == "vspawn" and self.user_hidden and self.block_spawn_hidden:
                 continue
             self.run_hotkey(action)
 

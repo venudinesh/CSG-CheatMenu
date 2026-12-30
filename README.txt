@@ -38,9 +38,10 @@ It is a borderless panel over the top-left of the game: click rows to use them, 
     Menu show / hide    Home (built-in default; the key shown next to "menu key" in the header)
     Defaults: Ctrl+Shift+letter for protection, Home for the menu; combat and vehicle
     controls use the numpad cluster (1/3 ammo/noreload, 7/9 repair/clean, 8/2 category, 4/6 model, 5 spawn).
-    Hotkeys only fire while the game window is focused and the panel is visible.
-    When the panel is hidden (menu key), active cheats keep running, but the other hotkeys
-    are paused so gameplay keys do not toggle or spawn anything; the menu key still shows it.
+    Hotkeys only fire while the game window is focused. When the panel is hidden (menu key),
+    active cheats keep running and every hotkey still works except Spawn Vehicle (Num5),
+    which is muted while hidden by default. The "Block Spawn When Hidden" row in the VEHICLE
+    section toggles that mute ON/OFF; the menu key always shows/hides the panel.
 
     Rebind: click any key cell (in a row or the header), then press the new key or combo.
       Esc cancels capture. Backspace clears a row hotkey (the menu key cannot be cleared).

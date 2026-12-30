@@ -197,6 +197,8 @@ user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
 user32.GetWindowThreadProcessId.restype = wt.DWORD
 user32.IsWindowVisible.argtypes = [wt.HWND]
 user32.IsWindowVisible.restype = wt.BOOL
+user32.IsWindow.argtypes = [wt.HWND]
+user32.IsWindow.restype = wt.BOOL
 user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(RECT)]
 user32.GetWindowRect.restype = wt.BOOL
 user32.GetForegroundWindow.restype = wt.HWND
@@ -229,22 +231,59 @@ class PROCESSENTRY32W(ctypes.Structure):
     ]
 
 
-def find_pid(name):
+def find_pids(name):
     snap = k32.CreateToolhelp32Snapshot(0x2, 0)
     if snap in (0, -1, None):
-        return None
+        return []
+    pids = []
     try:
         e = PROCESSENTRY32W()
         e.dwSize = ctypes.sizeof(PROCESSENTRY32W)
         if not k32.Process32FirstW(snap, ctypes.byref(e)):
-            return None
+            return pids
         while True:
             if e.szExeFile.lower() == name.lower():
-                return e.th32ProcessID
+                pids.append(e.th32ProcessID)
             if not k32.Process32NextW(snap, ctypes.byref(e)):
-                return None
+                return pids
     finally:
         k32.CloseHandle(snap)
+
+
+def find_pid(name):
+    pids = find_pids(name)
+    return pids[0] if pids else None
+
+
+def game_window(pid):
+    wins = []
+
+    @WNDENUMPROC
+    def cb(hwnd, lparam):
+        wpid = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(wpid))
+        if wpid.value == pid and user32.IsWindowVisible(hwnd):
+            r = RECT()
+            if user32.GetWindowRect(hwnd, ctypes.byref(r)):
+                w, h = r.right - r.left, r.bottom - r.top
+                if w >= 400 and h >= 300:
+                    wins.append((w * h, r.left, r.top, hwnd))
+        return True
+
+    user32.EnumWindows(cb, 0)
+    if not wins:
+        return None
+    wins.sort(reverse=True)
+    return wins[0]
+
+
+def best_game_pid(pids):
+    best, best_area = None, 0
+    for pid in pids:
+        win = game_window(pid)
+        if win and win[0] > best_area:
+            best, best_area = pid, win[0]
+    return best
 
 
 def qpc_freq():
@@ -356,24 +395,30 @@ class Game:
         return self.h is not None
 
     def attach(self):
-        pid = find_pid(PROC_NAME)
-        if not pid:
+        pids = find_pids(PROC_NAME)
+        if not pids:
             return False
-        h = k32.OpenProcess(0x0438, False, pid)  # VM_OPERATION | VM_READ | VM_WRITE | QUERY_INFORMATION
-        if not h:
-            return False
-        mods = (ctypes.c_void_p * 64)()
-        needed = wt.DWORD()
-        base = None
-        if psapi.EnumProcessModules(h, mods, ctypes.sizeof(mods), ctypes.byref(needed)):
-            buf = ctypes.create_unicode_buffer(520)
-            if psapi.GetModuleFileNameExW(h, mods[0], buf, 520) and buf.value.lower().endswith(PROC_NAME.lower()):
-                base = mods[0]
-        if not base:
-            k32.CloseHandle(h)
-            return False
-        self.h, self.pid, self.base = h, pid, base
-        return True
+        best = best_game_pid(pids)
+        if best in pids:
+            pids.remove(best)
+            pids.insert(0, best)
+        for pid in pids:
+            h = k32.OpenProcess(0x0438, False, pid)  # VM_OPERATION | VM_READ | VM_WRITE | QUERY_INFORMATION
+            if not h:
+                continue
+            mods = (ctypes.c_void_p * 64)()
+            needed = wt.DWORD()
+            base = None
+            if psapi.EnumProcessModules(h, mods, ctypes.sizeof(mods), ctypes.byref(needed)):
+                buf = ctypes.create_unicode_buffer(520)
+                if psapi.GetModuleFileNameExW(h, mods[0], buf, 520) and buf.value.lower().endswith(PROC_NAME.lower()):
+                    base = mods[0]
+            if not base:
+                k32.CloseHandle(h)
+                continue
+            self.h, self.pid, self.base = h, pid, base
+            return True
+        return False
 
     def detach(self):
         if self.h:
@@ -592,25 +637,9 @@ class Menu:
             self.root.geometry(f"+{e.x_root - self.drag_from[0]}+{e.y_root - self.drag_from[1]}")
 
     def place_over_game(self):
-        pid = self.game.pid
-        wins = []
-
-        @WNDENUMPROC
-        def cb(hwnd, lparam):
-            wpid = wt.DWORD()
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(wpid))
-            if wpid.value == pid and user32.IsWindowVisible(hwnd):
-                r = RECT()
-                if user32.GetWindowRect(hwnd, ctypes.byref(r)):
-                    w, h = r.right - r.left, r.bottom - r.top
-                    if w >= 400 and h >= 300:
-                        wins.append((w * h, r.left, r.top, hwnd))
-            return True
-
-        user32.EnumWindows(cb, 0)
-        if wins:
-            wins.sort(reverse=True)
-            _, left, top, hwnd = wins[0]
+        win = game_window(self.game.pid)
+        if win:
+            _, left, top, hwnd = win
             self.game_hwnd = hwnd
             self.root.geometry(f"+{left + 20}+{top + 20}")
 
@@ -1129,13 +1158,23 @@ class Menu:
             else:
                 self.status.configure(text="Waiting for CarStealingGame.exe…", fg=GOLD)
         else:
-            if not find_pid(PROC_NAME):
+            pids = find_pids(PROC_NAME)
+            best = best_game_pid(pids)
+            if self.game.pid not in pids or (best and best != self.game.pid):
+                # launcher closed or handed off to the real game process
                 self.game.detach()
                 self.game_hwnd = None
-                self.status.configure(text="Game closed — waiting for CarStealingGame.exe…", fg=GOLD)
-                self.log("game closed")
+                if self.game.attach():
+                    self.status.configure(text=f"Attached — PID {self.game.pid}, base 0x{self.game.base:X}", fg=GREEN)
+                    self.log("attached to CarStealingGame.exe")
+                    self.sync()
+                    self.place_over_game()
+                else:
+                    self.status.configure(text="Game closed — waiting for CarStealingGame.exe…", fg=GOLD)
+                    self.log("game closed")
             else:
-                if not self.game_hwnd:
+                if not self.game_hwnd or not user32.IsWindow(self.game_hwnd):
+                    self.game_hwnd = None
                     self.place_over_game()
                 if now - self.last_sync >= 0.5:
                     self.sync()

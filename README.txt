@@ -4,7 +4,9 @@ Car Stealing Game - Trainer Overlay
 Start: double-click CheatMenu.exe (asks for admin once; standalone, no Python needed).
 It keeps hotkeys.json in the same folder. CheatMenu.bat still works if Python is installed.
 Start the game first or after; the overlay attaches to CarStealingGame.exe on its own and
-snaps to the top-left corner of the game window. Drag it by the header; the × closes it.
+snaps to the top-left corner of the game window. When the launcher closes and hands off to
+the real game process/window, the overlay re-attaches and comes back by itself.
+Drag it by the header; the × closes it.
 
 It is a borderless panel over the top-left of the game: click rows to use them, drag by the header.
   - It hides itself when you Alt+Tab away and comes back when the game is focused.

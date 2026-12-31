@@ -77,5 +77,5 @@ Notes:
   - Repair Vehicle runs the game's repair action, then fills body health (CVehicle+0x860) to
     its body max (+0x864) and engine health (+0x928) to the vehicle max (+0x2C0), because the
     game repair only brings body health to 1000 of 2000.
-  - Addresses are for the CarStealingGame.exe update of 2026-12-30 (post-v2.0 build, 86,433,792 bytes);
+  - Addresses are for the CarStealingGame.exe update of 2026-12-31 (86,635,008 bytes);
     a game update can move them.

@@ -126,3 +126,18 @@ Sources: CarStealingGame.exe v2.0 strings + disassembly, launcher JS, old live s
 - CPed/CPedInventory/stamina/ability/vehicle heap offsets unchanged; live-probed stamina 100/100
   at +0xf44/+0xf48, inventory flags at +0x78, action queue 1->2. Live-toggled god 0->1->0,
   never 0->1->0 (saved max wanted 5).
+
+8. 2026-12-31 game update (new exe, 86,635,008 bytes, SHA-256 d9111db2...e2c88a) — re-derived
+----------------------------------------------------------------------------------------------
+- Cheat block moved to 0x4c121a0 (same layout): lock +0x00, action state 0x4c121a8, action id
+  0x4c121ac, value 0x4c121b0, ts 0x4c121b8, mirrors 0x4c121c0 god / 0x4c121c1 never, mask
+  0x4c121c4; spawn lock 0x4c121c8, state 0x4c121e0, model 0x4c121e4, flag 0x4c121e8, ts 0x4c121f0.
+- Switch order swapped vs the previous build: GOD 0x4c82e19 (apply ecx=0 path, SET_PLAYER_INVINCIBLE),
+  NEVER 0x4c82e18 (apply ecx=1 path, GET/SET_MAX_WANTED_LEVEL + CLEAR_PLAYER_WANTED_LEVEL), saved
+  max wanted 0x4c82e20. Apply function 0x3a7c0; cheat tick/log around 0xefe0-0xf5c0.
+- PLAYER_HOLDER 0x542ad08 (PLAYER_PED_ID handler reads [holder+8]; also read at 0x333655);
+  ABILITY_MODE 0x50d1f3c (normalized getter 0x1095799: mode==2 -> +0x70 else +0x34/+0x3c).
+- CPed/CPedInventory/stamina/ability/vehicle heap offsets unchanged. Live-verified: god 0->1->0,
+  never 0->1->0 (saved max wanted 5), weather action queue 1->2, spawn via Num5 (vehicle ptr
+  set), repair 400/300 -> 1000/1000 body/engine, clean done, ammo/noreload flags 1/2, stamina
+  10 -> 100 pinned while ON.

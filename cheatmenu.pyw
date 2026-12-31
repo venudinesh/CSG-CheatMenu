@@ -219,6 +219,8 @@ user32.GetAsyncKeyState.restype = ctypes.c_short
 user32.GetKeyState.argtypes = [ctypes.c_int]
 user32.GetKeyState.restype = ctypes.c_short
 k32.GetCurrentProcessId.restype = wt.DWORD
+k32.CreateMutexW.argtypes = [ctypes.c_void_p, wt.BOOL, wt.LPCWSTR]
+k32.CreateMutexW.restype = wt.HANDLE
 
 
 class PROCESSENTRY32W(ctypes.Structure):
@@ -1247,6 +1249,18 @@ def ensure_admin():
     sys.exit(0)
 
 
+_INSTANCE_MUTEX = None
+
+
+def single_instance():
+    # Two overlays would each toggle their own shown/hidden state on the menu key.
+    global _INSTANCE_MUTEX
+    _INSTANCE_MUTEX = k32.CreateMutexW(None, False, "Local\\CSG-CheatMenu")
+    return _INSTANCE_MUTEX is not None and ctypes.get_last_error() != 183
+
+
 if __name__ == "__main__":
     ensure_admin()
+    if not single_instance():
+        sys.exit(0)
     Menu().run()

@@ -65,7 +65,8 @@ How it works:
 
 Notes:
   - Only one overlay runs at a time: launching CheatMenu.exe again while it is already running
-    exits immediately, so two panels cannot fight over the menu key (press Home to show it).
+    shows a prompt. "Force close & start new" closes the running overlay and starts this one;
+    "Cancel" (or Esc) keeps the running overlay and closes the new launch.
   - Vehicle Model takes a GTA V model name (adder, zentorno, police2 ...) or a 0x hash.
   - Category filters the model list; typing or pasting a model name/hash still works directly.
   - Infinite Ammo / No Reload flip the two ammo bits in the player ped's CPedInventory flags,

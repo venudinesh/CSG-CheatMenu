@@ -221,6 +221,14 @@ user32.GetKeyState.restype = ctypes.c_short
 k32.GetCurrentProcessId.restype = wt.DWORD
 k32.CreateMutexW.argtypes = [ctypes.c_void_p, wt.BOOL, wt.LPCWSTR]
 k32.CreateMutexW.restype = wt.HANDLE
+k32.Process32FirstW.argtypes = [wt.HANDLE, ctypes.c_void_p]
+k32.Process32FirstW.restype = wt.BOOL
+k32.Process32NextW.argtypes = [wt.HANDLE, ctypes.c_void_p]
+k32.Process32NextW.restype = wt.BOOL
+k32.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
+k32.TerminateProcess.restype = wt.BOOL
+user32.MessageBoxW.argtypes = [wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.UINT]
+user32.MessageBoxW.restype = ctypes.c_int
 
 
 class PROCESSENTRY32W(ctypes.Structure):
@@ -1252,11 +1260,98 @@ def ensure_admin():
 _INSTANCE_MUTEX = None
 
 
+def ask_takeover():
+    root = tk.Tk()
+    root.withdraw()
+    dlg = tk.Toplevel(root)
+    dlg.title("CheatMenu")
+    dlg.attributes("-topmost", True)
+    dlg.resizable(False, False)
+    dlg.configure(bg=BG)
+    tk.Label(dlg, text="CheatMenu.exe is already running", bg=BG, fg=TEXT,
+             font=("Segoe UI", 10, "bold")).pack(padx=18, pady=(14, 4))
+    tk.Label(dlg, text="Force close it and start a new one, or cancel and keep the running one?",
+             bg=BG, fg=DIM, font=("Segoe UI", 9)).pack(padx=18, pady=(0, 12))
+    result = {"take": False}
+    btns = tk.Frame(dlg, bg=BG)
+    btns.pack(padx=18, pady=(0, 14))
+
+    def pick(take):
+        result["take"] = take
+        dlg.destroy()
+
+    tk.Button(btns, text="Force close & start new", command=lambda: pick(True),
+              bg="#8a2b2b", fg=TEXT, activebackground="#a83535", activeforeground="#ffffff",
+              relief="flat", bd=0, font=("Segoe UI", 9, "bold"), padx=10, pady=4,
+              cursor="hand2").pack(side="left", padx=(0, 8))
+    cancel_btn = tk.Button(btns, text="Cancel", command=lambda: pick(False),
+                           bg="#232b38", fg=TEXT, activebackground="#33415a", activeforeground="#ffffff",
+                           relief="flat", bd=0, font=("Segoe UI", 9), padx=10, pady=4,
+                           cursor="hand2")
+    cancel_btn.pack(side="left")
+    dlg.protocol("WM_DELETE_WINDOW", lambda: pick(False))
+    dlg.bind("<Escape>", lambda e: pick(False))
+    dlg.update_idletasks()
+    w, h = dlg.winfo_reqwidth(), dlg.winfo_reqheight()
+    dlg.geometry(f"+{(dlg.winfo_screenwidth() - w) // 2}+{(dlg.winfo_screenheight() - h) // 2}")
+    dlg.focus_force()
+    cancel_btn.focus_set()
+    root.wait_window(dlg)
+    root.destroy()
+    return result["take"]
+
+
+def process_parent(pid):
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)
+    if snap in (0, -1, None):
+        return 0
+    e = PROCESSENTRY32W()
+    e.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+    parent = 0
+    try:
+        ok = k32.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            if e.th32ProcessID == pid:
+                parent = e.th32ParentProcessID
+                break
+            ok = k32.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        k32.CloseHandle(snap)
+    return parent
+
+
+def stop_other_overlays():
+    me = k32.GetCurrentProcessId()
+    skip = {me, process_parent(me)}
+    for pid in find_pids("CheatMenu.exe"):
+        if pid in skip:
+            continue
+        h = k32.OpenProcess(0x0001, False, pid)  # PROCESS_TERMINATE
+        if h:
+            k32.TerminateProcess(h, 1)
+            k32.CloseHandle(h)
+    for _ in range(30):
+        if not [p for p in find_pids("CheatMenu.exe") if p not in skip]:
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def single_instance():
     # Two overlays would each toggle their own shown/hidden state on the menu key.
     global _INSTANCE_MUTEX
     _INSTANCE_MUTEX = k32.CreateMutexW(None, False, "Local\\CSG-CheatMenu")
-    return _INSTANCE_MUTEX is not None and ctypes.get_last_error() != 183
+    if _INSTANCE_MUTEX is None:
+        return False
+    if ctypes.get_last_error() != 183:
+        return True
+    if not ask_takeover():
+        return False
+    if stop_other_overlays():
+        return True
+    user32.MessageBoxW(None, "Could not close the running CheatMenu.exe. Close it from Task Manager and try again.",
+                       "CheatMenu", 0x10 | 0x40000)  # MB_ICONERROR | MB_TOPMOST
+    return False
 
 
 if __name__ == "__main__":

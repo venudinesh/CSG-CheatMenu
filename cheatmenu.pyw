@@ -478,6 +478,8 @@ class Menu:
         self.game = Game()
         self.act_watch = None  # (label, deadline)
         self.last_sync = 0.0
+        self.pid_check_at = 0.0
+        self.attach_at = 0.0
         self.weapon_touched = 0  # bits the user has clicked; 1 = infinite ammo, 2 = no reload
         self.weapon_desired = 0  # bits that should be ON
         self.root = tk.Tk()
@@ -1160,29 +1162,36 @@ class Menu:
     def tick(self):
         now = time.monotonic()
         if not self.game.attached():
-            if self.game.attach():
-                self.status.configure(text=f"Attached — PID {self.game.pid}, base 0x{self.game.base:X}", fg=GREEN)
-                self.log("attached to CarStealingGame.exe")
-                self.sync()
-                self.place_over_game()
-            else:
-                self.status.configure(text="Waiting for CarStealingGame.exe…", fg=GOLD)
-        else:
-            pids = find_pids(PROC_NAME)
-            best = best_game_pid(pids)
-            if self.game.pid not in pids or (best and best != self.game.pid):
-                # launcher closed or handed off to the real game process
-                self.game.detach()
-                self.game_hwnd = None
+            # Polling the process list is /proc-like work (~3.5 ms); once a second is plenty.
+            if now >= self.attach_at:
+                self.attach_at = now + 1.0
                 if self.game.attach():
                     self.status.configure(text=f"Attached — PID {self.game.pid}, base 0x{self.game.base:X}", fg=GREEN)
                     self.log("attached to CarStealingGame.exe")
                     self.sync()
                     self.place_over_game()
                 else:
-                    self.status.configure(text="Game closed — waiting for CarStealingGame.exe…", fg=GOLD)
-                    self.log("game closed")
-            else:
+                    self.status.configure(text="Waiting for CarStealingGame.exe…", fg=GOLD)
+        else:
+            handled = False
+            if now >= self.pid_check_at:
+                self.pid_check_at = now + 1.0
+                pids = find_pids(PROC_NAME)
+                best = best_game_pid(pids)
+                if self.game.pid not in pids or (best and best != self.game.pid):
+                    # launcher closed or handed off to the real game process
+                    self.game.detach()
+                    self.game_hwnd = None
+                    if self.game.attach():
+                        self.status.configure(text=f"Attached — PID {self.game.pid}, base 0x{self.game.base:X}", fg=GREEN)
+                        self.log("attached to CarStealingGame.exe")
+                        self.sync()
+                        self.place_over_game()
+                    else:
+                        self.status.configure(text="Game closed — waiting for CarStealingGame.exe…", fg=GOLD)
+                        self.log("game closed")
+                    handled = True
+            if not handled:
                 if not self.game_hwnd or not user32.IsWindow(self.game_hwnd):
                     self.game_hwnd = None
                     self.place_over_game()

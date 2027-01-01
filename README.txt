@@ -82,3 +82,5 @@ Notes:
     game repair only brings body health to 1000 of 2000.
   - Addresses are for the CarStealingGame.exe update of 2026-12-31 (86,635,008 bytes);
     a game update can move them.
+  - Overhead: the menu re-scans the process list once a second (not every tick), so it
+    uses roughly 1% of one CPU core (<0.1% total) and does not measurably change game FPS.

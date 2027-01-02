@@ -25,6 +25,8 @@ It is a borderless panel over the top-left of the game: click rows to use them, 
   PLAYER
     Infinite Stamina    sprint stamina stays full               hotkey Ctrl+Shift+S
     Infinite Ability/Focus  special ability meter stays full    hotkey Ctrl+Shift+F
+    Faster Health Healing   health ramps quickly back to max    hotkey Ctrl+Shift+H
+    Unlimited Supplements   snack / drink stock never runs out  hotkey Ctrl+Shift+U
   VEHICLE
     Spawn Vehicle       type a model name or 0x hash, then SPAWN
     Category            pick Super, Sports, Muscle, SUVs, Off-road, Motorcycles,
@@ -41,7 +43,7 @@ It is a borderless panel over the top-left of the game: click rows to use them, 
     Natural Weather     clears weather override
   HOTKEYS
     Menu show / hide    Home (built-in default; the key shown next to "menu key" in the header)
-    Defaults: Ctrl+Shift+letter for protection and player (G/N/S/F), Home for the
+    Defaults: Ctrl+Shift+letter for protection and player (G/N/S/F/H/U), Home for the
     menu; combat and vehicle controls use the numpad cluster (1/3 ammo/noreload,
     7/9 repair/clean, 8/2 category, 4/6 model, 5 spawn).
     Hotkeys only fire while the game window is focused. When the panel is hidden (menu key),
@@ -77,6 +79,17 @@ Notes:
     charge on CPed+0x13D0/+0x13D8 at max (normalised when mode 2 uses +0x70). Ability
     objects only exist when the character has a special ability (Story mode); an Online
     freemode character has none, so the row is a safe no-op there.
+  - Faster Health Healing raises the ped's health (CPed+0x2A0) by 8% of its max every tick
+    (about 23 HP at 292 max) up to the max (CPed+0x2C0), and mirrors the new value into every
+    node of the ped's health list (CPed+0x2B0, circular). It does nothing while health is 0
+    (downed/dead) and works with God Mode on or off.
+  - Unlimited Supplements keeps the character's snack stats (MP0/MP1 NO_BOUGHT_YUM_SNACKS,
+    NO_BOUGHT_HEALTH_SNACKS, NO_BOUGHT_EPIC_SNACKS) at 99 or more, so P's & Q's, EgoChaser,
+    Meteorite, eCola, Sprunk, Pisswasser and the rest of the snack menu never run out. The
+    stats are found through the stat registry (RVA 0x594A5F8) and written in the game's
+    encoded int form (value ^ low32(object + 0x10)); eating a snack drops the stock and the
+    menu refills it within a tick. The object pointers refresh every 2 s and after any game
+    restart.
   - Repair Vehicle runs the game's repair action, then fills body health (CVehicle+0x860) to
     its body max (+0x864) and engine health (+0x928) to the vehicle max (+0x2C0), because the
     game repair only brings body health to 1000 of 2000.

@@ -141,3 +141,29 @@ Sources: CarStealingGame.exe v2.0 strings + disassembly, launcher JS, old live s
   never 0->1->0 (saved max wanted 5), weather action queue 1->2, spawn via Num5 (vehicle ptr
   set), repair 400/300 -> 1000/1000 body/engine, clean done, ammo/noreload flags 1/2, stamina
   10 -> 100 pinned while ON.
+
+9. 2027-01-02: int stats and health (Fast Heal, Unlimited Supplements)
+------------------------------------------------------------------------
+- Stat registry moved: old header RVA 0x5842EC8 is zero in the current build. New header RVA
+  0x594A5F8, same layout: +0x08 qword entries ptr, +0x10 u16 count (40263). Entries sorted
+  ascending by u32 hash, 16 bytes each {u32 joaat hash, u32 pad, u64 stat object}. Snack stats
+  are character stats registered once per character prefix (MP0_/MP1_):
+    MP0_YUM 0xbc03b022, MP0_HEALTH 0xb1cd3636, MP0_EPIC 0x7d0f7413
+    MP1_YUM 0x808a6262, MP1_HEALTH 0x4a91252c, MP1_EPIC 0x9d616537
+  (hashes match the MP0/MP1 values in mpstatscharactermappingdata.xml items 1276-1278).
+- Snack stats are 0x20-byte int objects (vtable RVA 0x40AB3A8) and are NOT wallet-obfuscated.
+  Getter 0x2234d90 / setter 0x2228750: when flag byte RVA 0x594C298 == 0 the u32 at object
+  +0x10 stores value ^ low32(object + 0x10); if the flag is nonzero the value is plain.
+  No per-read re-keying: the key is the object address itself, so decode/encode is one XOR.
+  Verified live in Online: eating P's & Q's dropped YUM 27 -> 26 -> 25 ... (stored 0x9839834B ->
+  0x9839834A -> ...), EgoChaser HEALTH 15 -> 14 (stored 0x983983BF -> 0xBE), EPIC 5 -> 4, and
+  the decoded values matched the on-screen SNACKS counts. +0x08/other bytes are stale string
+  pool residue, not value data.
+- Fast heal: CPed +0x2A0 float current health, +0x2C0 float max health (292 in Online), +0x2B0
+  qword head of a circular doubly-linked health-mirror list (node: f32 value +0, prev +8, next
+  +0x10; tail next and head prev point at ped +0x2A0, which acts as sentinel; 27 nodes seen).
+  Writing +0x2A0 makes the game copy the new value into all nodes within one game tick
+  (100 -> 27 nodes 100.000 within 0.4 s); writing a single node is overwritten from +0x2A0.
+  The overlay ramps +0x2A0 toward max (+8% of max per 60 ms tick, ~25 HP) and mirrors the
+  same value into every list node. Health regenerates naturally at ~4.2 HP/s when damaged,
+  which is why the ramp is a real speed-up; God Mode stays independent of the heal loop.

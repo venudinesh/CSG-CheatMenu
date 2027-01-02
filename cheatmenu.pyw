@@ -43,6 +43,15 @@ VEH_BODY = 0x860           # float body health
 VEH_BODY_MAX = 0x864       # float body health max
 VEH_ENGINE = 0x928         # float engine health
 VEH_HEALTH_MAX = 0x2C0     # float vehicle base/max health (also engine max)
+PED_HEALTH = 0x2A0         # CPed* + this -> float current health
+PED_HEALTH_MAX = 0x2C0     # CPed* + this -> float max health
+PED_HEALTH_LIST = 0x2B0    # CPed* + this -> qword health-mirror list (node: f32 value +0, prev +8, next +0x10; circular, ped+PED_HEALTH is the sentinel prev)
+STAT_REGISTRY = 0x594A5F8  # stats header: +0x08 qword entries ptr, +0x10 u16 count (entries sorted by u32 hash, 16 bytes each: u32 hash, pad, u64 stat object)
+STAT_XOR_FLAG = 0x594C298  # u8: 0 -> int stat value is stored as value ^ low32(object + 0x10)
+STAT_VALUE = 0x10          # int stat object value field (u32)
+SUPPLEMENT_TARGET = 99     # snacks/sodas/food stock kept at least this high
+SUPPLEMENT_HASHES = (0xbc03b022, 0xb1cd3636, 0x7d0f7413,   # MP0 NO_BOUGHT_YUM / HEALTH / EPIC_SNACKS
+                     0x808a6262, 0x4a91252c, 0x9d616537)   # MP1 NO_BOUGHT_YUM / HEALTH / EPIC_SNACKS
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 HOTKEY_FILE = os.path.join(APP_DIR, "hotkeys.json")
 ICON_FILE = os.path.join(getattr(sys, "_MEIPASS", APP_DIR), "CheatMenu.ico")
@@ -55,6 +64,8 @@ DEFAULT_HOTKEYS = {
     "noreload": (0, 0x63),      # Num3
     "stamina": (3, 0x53),       # Ctrl+Shift+S
     "ability": (3, 0x46),       # Ctrl+Shift+F
+    "fastheal": (3, 0x48),      # Ctrl+Shift+H
+    "supplements": (3, 0x55),   # Ctrl+Shift+U
     "repair": (0, 0x67),        # Num7
     "clean": (0, 0x69),         # Num9
     "vcat_up": (0, 0x68),       # Num8
@@ -65,6 +76,7 @@ DEFAULT_HOTKEYS = {
 }
 HOTKEY_NAMES = {"menu": "menu", "god": "God Mode", "never": "Never Wanted", "ammo": "Infinite Ammo",
                 "noreload": "No Reload", "stamina": "Infinite Stamina", "ability": "Infinite Ability/Focus",
+                "fastheal": "Faster Health Healing", "supplements": "Unlimited Supplements",
                 "repair": "Repair Vehicle", "clean": "Clean Vehicle",
                 "vcat_up": "Category up", "vcat_down": "Category down", "vmodel_prev": "Model prev",
                 "vmodel_next": "Model next", "vspawn": "Spawn Vehicle"}
@@ -394,6 +406,11 @@ def mods_down():
             (4 if user32.GetAsyncKeyState(0x12) & 0x8000 else 0))
 
 
+def stat_int_word(stored, obj):
+    # Symmetric: the game stores int stats as value ^ low32(object + 0x10) when STAT_XOR_FLAG == 0.
+    return (stored ^ ((obj + STAT_VALUE) & 0xFFFFFFFF)) & 0xFFFFFFFF
+
+
 class Game:
     def __init__(self):
         self.h = None
@@ -482,6 +499,8 @@ class Menu:
         self.attach_at = 0.0
         self.weapon_touched = 0  # bits the user has clicked; 1 = infinite ammo, 2 = no reload
         self.weapon_desired = 0  # bits that should be ON
+        self.supplement_objs = []  # resolved snack stat objects
+        self.supplement_at = 0.0   # next registry refresh
         self.root = tk.Tk()
         if os.path.exists(ICON_FILE):
             try:
@@ -569,8 +588,12 @@ class Menu:
         box = self.section("PLAYER")
         self.var_stamina = tk.BooleanVar()
         self.var_ability = tk.BooleanVar()
+        self.var_fastheal = tk.BooleanVar()
+        self.var_supplements = tk.BooleanVar()
         self.toggle_row(box, "Infinite Stamina", self.var_stamina, "stamina")
         self.toggle_row(box, "Infinite Ability/Focus", self.var_ability, "ability")
+        self.toggle_row(box, "Faster Health Healing", self.var_fastheal, "fastheal")
+        self.toggle_row(box, "Unlimited Supplements", self.var_supplements, "supplements")
 
         # vehicle
         box = self.section("VEHICLE")
@@ -810,10 +833,11 @@ class Menu:
     def run_hotkey(self, action):
         if action == "menu":
             self.toggle_menu()
-        elif action in ("god", "never", "ammo", "noreload", "stamina", "ability"):
+        elif action in ("god", "never", "ammo", "noreload", "stamina", "ability", "fastheal", "supplements"):
             var = {"god": self.var_god, "never": self.var_never, "ammo": self.var_ammo,
                    "noreload": self.var_noreload, "stamina": self.var_stamina,
-                   "ability": self.var_ability}[action]
+                   "ability": self.var_ability, "fastheal": self.var_fastheal,
+                   "supplements": self.var_supplements}[action]
             var.set(not var.get())
             self.toggle(action, bool(var.get()))
         elif action in ("repair", "clean"):
@@ -1028,10 +1052,17 @@ class Menu:
                 self.game.write(NEVER_FLAG, "<B", 1 if on else 0)
                 self.game.write(MASK, "<I", self.game.read(MASK, "<I") | 2)
                 self.log(f"Never wanted -> {'ON' if on else 'OFF'}")
-            elif which in ("stamina", "ability"):
-                ok = True if not on else self.apply_player_cheats()
-                label = "Infinite stamina" if which == "stamina" else "Infinite ability/focus"
-                self.log(f"{label} -> {'ON' if on else 'OFF'}" if ok else f"{label}: player not found")
+            elif which in ("stamina", "ability", "fastheal", "supplements"):
+                if not on:
+                    ok = True
+                elif which == "supplements":
+                    ok = self.apply_supplements()
+                else:
+                    ok = self.apply_player_cheats()
+                label = {"stamina": "Infinite stamina", "ability": "Infinite ability/focus",
+                         "fastheal": "Faster health healing", "supplements": "Unlimited supplements"}[which]
+                self.log(f"{label} -> {'ON' if on else 'OFF'}" if ok else
+                         f"{label}: {'stats' if which == 'supplements' else 'player'} not found")
             else:
                 bit = 1 if which == "ammo" else 2
                 self.weapon_touched |= bit
@@ -1062,7 +1093,8 @@ class Menu:
     def apply_player_cheats(self):
         want_stamina = bool(self.var_stamina.get())
         want_ability = bool(self.var_ability.get())
-        if not (want_stamina or want_ability):
+        want_fastheal = bool(self.var_fastheal.get())
+        if not (want_stamina or want_ability or want_fastheal):
             return True
         try:
             holder = self.game.read(PLAYER_HOLDER, "<Q")
@@ -1087,8 +1119,74 @@ class Menu:
                         self.game.write_abs(ab + ABILITY_CHARGE, "<f", mx)
                     if mode == 2:
                         self.game.write_abs(ab + ABILITY_CHARGE_MP, "<f", 1.0)
+            if want_fastheal:
+                self.heal_step(ped)
             return True
         except OSError:
+            return False
+
+    def heal_step(self, ped):
+        cur = self.game.read_abs(ped + PED_HEALTH, "<f")
+        mx = self.game.read_abs(ped + PED_HEALTH_MAX, "<f")
+        if not (0.0 < cur < mx) or not (0.0 < mx < 100000.0):
+            return
+        new = min(mx, cur + max(1.0, mx * 0.08))
+        self.game.write_abs(ped + PED_HEALTH, "<f", new)
+        node = self.game.read_abs(ped + PED_HEALTH_LIST, "<Q")
+        seen = 0
+        while node and node != ped + PED_HEALTH and seen < 512:
+            self.game.write_abs(node, "<f", new)
+            node = self.game.read_abs(node + 0x10, "<Q")
+            seen += 1
+
+    def resolve_supplements(self):
+        self.supplement_objs = []
+        try:
+            eptr, count = struct.unpack("<QH", self.game.read_bytes(self.game.base + STAT_REGISTRY + 8, 10))
+            if not eptr or not 0 < count <= 1000000:
+                return False
+            for h in SUPPLEMENT_HASHES:
+                lo, hi = 0, count - 1
+                while lo <= hi:
+                    mid = (lo + hi) // 2
+                    hv, _, obj = struct.unpack("<IIQ", self.game.read_bytes(eptr + mid * 16, 16))
+                    if hv == h:
+                        if obj:
+                            self.supplement_objs.append(obj)
+                        break
+                    if hv < h:
+                        lo = mid + 1
+                    else:
+                        hi = mid - 1
+            return bool(self.supplement_objs)
+        except OSError:
+            return False
+
+    def apply_supplements(self):
+        now = time.monotonic()
+        if now >= self.supplement_at and self.resolve_supplements():
+            self.supplement_at = now + 2.0
+        if not self.supplement_objs:
+            return False
+        try:
+            obfuscated = self.game.read(STAT_XOR_FLAG, "<B") == 0
+            ok = True
+            for obj in self.supplement_objs:
+                stored = self.game.read_abs(obj + STAT_VALUE, "<I")
+                cur = stat_int_word(stored, obj) if obfuscated else stored
+                if cur < SUPPLEMENT_TARGET:
+                    enc = stat_int_word(SUPPLEMENT_TARGET, obj) if obfuscated else SUPPLEMENT_TARGET
+                    self.game.write_abs(obj + STAT_VALUE, "<I", enc)
+                    back = self.game.read_abs(obj + STAT_VALUE, "<I")
+                    if (stat_int_word(back, obj) if obfuscated else back) < SUPPLEMENT_TARGET:
+                        ok = False
+            if not ok:
+                self.supplement_objs = []
+                self.supplement_at = 0.0
+            return ok
+        except OSError:
+            self.supplement_objs = []
+            self.supplement_at = 0.0
             return False
 
     def full_vehicle_health(self):
@@ -1181,6 +1279,8 @@ class Menu:
                 if self.game.pid not in pids or (best and best != self.game.pid):
                     # launcher closed or handed off to the real game process
                     self.game.detach()
+                    self.supplement_objs = []
+                    self.supplement_at = 0.0
                     self.game_hwnd = None
                     if self.game.attach():
                         self.status.configure(text=f"Attached — PID {self.game.pid}, base 0x{self.game.base:X}", fg=GREEN)
@@ -1199,8 +1299,10 @@ class Menu:
                     self.sync()
                 if self.weapon_touched:
                     self.apply_weapon_flags()
-                if self.var_stamina.get() or self.var_ability.get():
+                if self.var_stamina.get() or self.var_ability.get() or self.var_fastheal.get():
                     self.apply_player_cheats()
+                if self.var_supplements.get():
+                    self.apply_supplements()
                 self.watch_action(now)
                 self.watch_focus(now)
                 self.poll_hotkeys()
